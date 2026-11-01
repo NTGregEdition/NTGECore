@@ -1,7 +1,5 @@
 package com.ntge.ntgecore.window;
 
-import org.lwjgl.opengl.Display;
-
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -26,7 +24,7 @@ public final class WindowIconLoader {
     private WindowIconLoader() {
     }
 
-    public static void apply() {
+    public static ByteBuffer[] replace(ByteBuffer[] vanillaIcons) {
         List<ByteBuffer> buffers = new ArrayList<ByteBuffer>(ICON_PATHS.length);
 
         for (String path : ICON_PATHS) {
@@ -38,15 +36,10 @@ public final class WindowIconLoader {
 
         if (buffers.isEmpty()) {
             LOG.warning("No icon files found under /assets/ntgecore, leaving the default icon in place.");
-            return;
+            return vanillaIcons;
         }
 
-        try {
-            Display.setIcon(buffers.toArray(new ByteBuffer[buffers.size()]));
-        } catch (Exception e) {
-            // Losing the window icon isn't worth taking the whole game down over.
-            LOG.log(Level.WARNING, "Failed to apply the custom window icon", e);
-        }
+        return buffers.toArray(new ByteBuffer[buffers.size()]);
     }
 
     private static BufferedImage loadImage(String path) {
