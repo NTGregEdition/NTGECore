@@ -2,6 +2,7 @@ package com.ntge.ntgecore.worldgen;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,13 +24,14 @@ public final class OreVeinGenerator implements IWorldGenerator {
     private static final Logger LOG = Logger.getLogger("NtgeCore");
     private static final int SEND_TO_CLIENTS = 2;
 
-    private final VeinType[] definitions = VeinDefinitions.VEINS;
+    private final VeinType[] definitions = allVeins();
     private final Map<Integer, List<VeinType>> veinTypesByDimension = new HashMap<Integer, List<VeinType>>();
+    private final Map<Integer, List<SmallOre>> smallOresByDimension = new HashMap<Integer, List<SmallOre>>();
     private final Map<Integer, Block> customHostRocks = new HashMap<Integer, Block>();
     private final Set<Integer> planetDimensions = new HashSet<Integer>();
+    private final Map<Long, Vein> veinCache = new HashMap<Long, Vein>();
     private OreBlocks oreBlocks;
     private Method celestialGetMeta;
-    private int reachCells;
     private boolean ready;
 
     private OreVeinGenerator() {
@@ -44,6 +46,13 @@ public final class OreVeinGenerator implements IWorldGenerator {
         prepareOnce();
 
         int dimension = world.provider.dimensionId;
+        List<SmallOre> smallOres = smallOresByDimension.get(dimension);
+        if (smallOres != null) {
+            for (SmallOre smallOre : smallOres) {
+                smallOre.generate(world, random, chunkX, chunkZ);
+            }
+        }
+
         List<VeinType> types = veinTypesByDimension.get(dimension);
         if (types == null) {
             return;
@@ -51,11 +60,19 @@ public final class OreVeinGenerator implements IWorldGenerator {
 
         Block host = hostRock(dimension);
         int meta = oreMeta(world, dimension);
-        processChunk(world, chunkX, chunkZ, types, host, meta);
+        removeForeignOres(world, chunkX, chunkZ, host);
+        processPopulatedChunk(world, chunkProvider, chunkX + 1, chunkZ, host);
+        processPopulatedChunk(world, chunkProvider, chunkX, chunkZ + 1, host);
+        processPopulatedChunk(world, chunkProvider, chunkX + 1, chunkZ + 1, host);
 
-        processPopulatedChunk(world, chunkProvider, chunkX + 1, chunkZ, types, host, meta);
-        processPopulatedChunk(world, chunkProvider, chunkX, chunkZ + 1, types, host, meta);
-        processPopulatedChunk(world, chunkProvider, chunkX + 1, chunkZ + 1, types, host, meta);
+        // every seed chunk within two chunks can reach into this one
+        for (int seedX = chunkX - 2; seedX <= chunkX + 2; seedX++) {
+            for (int seedZ = chunkZ - 2; seedZ <= chunkZ + 2; seedZ++) {
+                if (isOreChunk(seedX, seedZ)) {
+                    generateVein(world, random, types, host, meta, chunkX, chunkZ, seedX, seedZ);
+                }
+            }
+        }
     }
 
     private void prepareOnce() {
@@ -64,6 +81,8 @@ public final class OreVeinGenerator implements IWorldGenerator {
         }
 
         Map<Integer, Integer> dimensionOverrides = SpacePlanets.resolveDimensionOverrides();
+        HostRocks.resolve();
+        NtmOreSpawns.disable();
 
         for (VeinDefinitions.HostRock hostRock : VeinDefinitions.CUSTOM_HOST_ROCKS) {
             Block block = Block.getBlockFromName(hostRock.blockName);
@@ -75,7 +94,6 @@ public final class OreVeinGenerator implements IWorldGenerator {
         }
 
         List<VeinType> usable = new ArrayList<VeinType>();
-        int maxRadius = 0;
         for (VeinType type : definitions) {
             if (!type.resolve()) {
                 LOG.warning("Vein '" + type.name + "' has no ores available, skipping it");
@@ -87,11 +105,26 @@ public final class OreVeinGenerator implements IWorldGenerator {
             }
             usable.add(type);
             addToDimension(type, actualDimension(dimensionOverrides, type.dimension));
-            maxRadius = Math.max(maxRadius, (int) Math.ceil(type.size / 2F * (1F + VeinDefinitions.SHAPE_VARIATION)));
+        }
+
+        for (SmallOre smallOre : GtVeins.SMALL_ORES) {
+            int actual = actualDimension(dimensionOverrides, smallOre.dimension);
+            if (!smallOre.resolve()) {
+                LOG.warning("Small ore '" + smallOre.blockName + "' not found, skipping it");
+                continue;
+            }
+            if (needsCustomHost(smallOre.dimension) && !customHostRocks.containsKey(actual)) {
+                continue;
+            }
+            List<SmallOre> inDimension = smallOresByDimension.get(actual);
+            if (inDimension == null) {
+                inDimension = new ArrayList<SmallOre>();
+                smallOresByDimension.put(actual, inDimension);
+            }
+            inDimension.add(smallOre);
         }
 
         oreBlocks = OreBlocks.create(usable);
-        reachCells = (maxRadius + VeinDefinitions.CELL_BLOCKS - 1) / VeinDefinitions.CELL_BLOCKS;
 
         for (int planetDimension : VeinDefinitions.PLANET_DIMENSIONS) {
             planetDimensions.add(actualDimension(dimensionOverrides, planetDimension));
@@ -115,6 +148,12 @@ public final class OreVeinGenerator implements IWorldGenerator {
         } catch (Exception e) {
             return 0;
         }
+    }
+
+    private static VeinType[] allVeins() {
+        VeinType[] all = Arrays.copyOf(VeinDefinitions.VEINS, VeinDefinitions.VEINS.length + GtVeins.VEINS.length);
+        System.arraycopy(GtVeins.VEINS, 0, all, VeinDefinitions.VEINS.length, GtVeins.VEINS.length);
+        return all;
     }
 
     private static int actualDimension(Map<Integer, Integer> overrides, int defaultDimension) {
@@ -151,44 +190,40 @@ public final class OreVeinGenerator implements IWorldGenerator {
         return dimension == VeinDefinitions.END ? Blocks.end_stone : Blocks.stone;
     }
 
-    private void processPopulatedChunk(World world, IChunkProvider chunkProvider, int chunkX, int chunkZ, List<VeinType> types, Block host, int meta) {
-        if (chunkProvider.chunkExists(chunkX, chunkZ) && world.getChunkFromChunkCoords(chunkX, chunkZ).isTerrainPopulated) {
-            processChunk(world, chunkX, chunkZ, types, host, meta);
-        }
+    private static boolean isOreChunk(int chunkX, int chunkZ) {
+        return VeinMath.floorMod(chunkX, VeinDefinitions.ORE_CHUNK_SPACING) == 1
+                && VeinMath.floorMod(chunkZ, VeinDefinitions.ORE_CHUNK_SPACING) == 1;
     }
 
-    private void processChunk(World world, int chunkX, int chunkZ, List<VeinType> types, Block host, int meta) {
-        List<Vein> veins = findVeins(world, chunkX, chunkZ, types);
-        removeUnplannedOres(world, chunkX, chunkZ, veins, host);
-        for (Vein vein : veins) {
-            vein.fill(world, chunkX, chunkZ, host, meta);
-        }
-    }
-
-    private List<Vein> findVeins(World world, int chunkX, int chunkZ, List<VeinType> types) {
-        long worldSeed = world.getSeed();
+    private void generateVein(World world, Random random, List<VeinType> types, Block host, int meta,
+            int chunkX, int chunkZ, int seedX, int seedZ) {
         int dimension = world.provider.dimensionId;
-        int homeCellX = VeinMath.floorDiv(chunkX, VeinDefinitions.CELL_CHUNKS);
-        int homeCellZ = VeinMath.floorDiv(chunkZ, VeinDefinitions.CELL_CHUNKS);
-
-        List<Vein> veins = new ArrayList<Vein>();
-        for (int cellX = homeCellX - reachCells; cellX <= homeCellX + reachCells; cellX++) {
-            for (int cellZ = homeCellZ - reachCells; cellZ <= homeCellZ + reachCells; cellZ++) {
-                Vein vein = createVein(worldSeed, dimension, cellX, cellZ, types);
-                if (vein != null && vein.overlapsChunk(chunkX, chunkZ)) {
-                    veins.add(vein);
-                }
-            }
+        long key = VeinMath.hash64(world.getSeed(), seedX, dimension, seedZ);
+        if (!veinCache.containsKey(key)) {
+            veinCache.put(key, findVein(world, types, host, meta, key, chunkX << 4, chunkZ << 4, seedX << 4, seedZ << 4));
         }
-        return veins;
+        Vein vein = veinCache.get(key);
+        if (vein != null) {
+            vein.generate(world, random, chunkX << 4, chunkZ << 4, seedX << 4, seedZ << 4, host, meta, false);
+        }
     }
 
-    private static Vein createVein(long worldSeed, int dimension, int cellX, int cellZ, List<VeinType> types) {
-        Random rand = new Random(VeinMath.hash64(worldSeed, cellX, dimension, cellZ));
-        if (rand.nextInt(100) >= VeinDefinitions.VEIN_CHANCE_PERCENT) {
+    /** Picks the seed chunk's vein: random types are tried until one finds stone to grow in, as GregTech does. */
+    private static Vein findVein(World world, List<VeinType> types, Block host, int meta, long key, int chunkX, int chunkZ, int seedX, int seedZ) {
+        if (new Random(key).nextInt(100) >= VeinDefinitions.VEIN_CHANCE_PERCENT) {
             return null;
         }
-        return new Vein(pickType(types, rand), rand, cellX * VeinDefinitions.CELL_BLOCKS, cellZ * VeinDefinitions.CELL_BLOCKS);
+        int failedPlacements = 0;
+        for (int attempt = 0; attempt < VeinDefinitions.VEIN_ATTEMPTS && failedPlacements < VeinDefinitions.PLACEMENT_ATTEMPTS; attempt++) {
+            Random rng = new Random(VeinMath.mix64(key + attempt));
+            Vein vein = new Vein(pickType(types, rng), rng, seedX, seedZ);
+            int result = vein.generate(world, rng, chunkX, chunkZ, seedX, seedZ, host, meta, true);
+            if (result != Vein.NO_OVERLAP_AIR_BLOCK) {
+                return vein;
+            }
+            failedPlacements++;
+        }
+        return null;
     }
 
     private static VeinType pickType(List<VeinType> types, Random rand) {
@@ -207,7 +242,13 @@ public final class OreVeinGenerator implements IWorldGenerator {
         return types.get(types.size() - 1);
     }
 
-    private void removeUnplannedOres(World world, int chunkX, int chunkZ, List<Vein> veins, Block host) {
+    private void processPopulatedChunk(World world, IChunkProvider chunkProvider, int chunkX, int chunkZ, Block host) {
+        if (chunkProvider.chunkExists(chunkX, chunkZ) && world.getChunkFromChunkCoords(chunkX, chunkZ).isTerrainPopulated) {
+            removeForeignOres(world, chunkX, chunkZ, host);
+        }
+    }
+
+    private void removeForeignOres(World world, int chunkX, int chunkZ, Block host) {
         Chunk chunk = world.getChunkFromChunkCoords(chunkX, chunkZ);
         int baseX = chunkX << 4;
         int baseZ = chunkZ << 4;
@@ -217,24 +258,11 @@ public final class OreVeinGenerator implements IWorldGenerator {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
                     Block block = chunk.getBlock(x, y, z);
-                    if (block == host || block == Blocks.air || !oreBlocks.contains(block)) {
-                        continue;
-                    }
-                    if (!isPlannedOre(veins, baseX + x, y, baseZ + z, block)) {
+                    if (block != host && block != Blocks.air && oreBlocks.contains(block)) {
                         world.setBlock(baseX + x, y, baseZ + z, host, 0, SEND_TO_CLIENTS);
                     }
                 }
             }
         }
-    }
-
-    private static boolean isPlannedOre(List<Vein> veins, int x, int y, int z, Block block) {
-        for (Vein vein : veins) {
-            Block planned = vein.oreAt(x, y, z);
-            if (planned != null) {
-                return planned == block;
-            }
-        }
-        return false;
     }
 }

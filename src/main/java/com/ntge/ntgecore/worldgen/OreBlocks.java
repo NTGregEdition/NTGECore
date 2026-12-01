@@ -1,6 +1,6 @@
 package com.ntge.ntgecore.worldgen;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -23,13 +23,14 @@ final class OreBlocks {
         Set<Block> blocks = new HashSet<Block>();
         addOreDictionaryBlocks(blocks);
         blocks.addAll(resolve(VeinDefinitions.EXTRA_FOREIGN_ORES));
-        for (VeinType type : veinTypes) {
-            Collections.addAll(blocks, type.resolvedBlocks());
-        }
         blocks.removeAll(resolve(VeinDefinitions.PROTECTED_BLOCKS));
+        for (VeinType type : veinTypes) {
+            blocks.removeAll(Arrays.asList(type.resolvedBlocks()));
+        }
         return new OreBlocks(blocks);
     }
 
+    /** @return whether this is an ore that no vein places, so it has to go */
     boolean contains(Block block) {
         return blocks.contains(block);
     }

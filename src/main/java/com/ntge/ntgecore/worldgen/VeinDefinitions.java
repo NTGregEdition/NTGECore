@@ -18,22 +18,23 @@ final class VeinDefinitions {
 
     static final int[] PLANET_DIMENSIONS = {MOON, DUNA, IKE, EVE, DRES, MOHO, MINMUS, LAYTHE, TEKTO};
 
-    // One vein per CELL_CHUNKS x CELL_CHUNKS chunks, placed at a random spot inside its cell.
-    static final int CELL_CHUNKS = 3;
-    static final int CELL_BLOCKS = CELL_CHUNKS * 16;
-    // Chance that a cell holds a vein at all.
-    static final int VEIN_CHANCE_PERCENT = 85;
-    // Each vein's horizontal radii are randomly stretched by up to this fraction, so blobs aren't all round.
-    static final float SHAPE_VARIATION = 0.25F;
+    // GregTech's defaults: a seed chunk every ORE_CHUNK_SPACING chunks, each filled with a vein VEIN_CHANCE_PERCENT of the time.
+    static final int ORE_CHUNK_SPACING = 3;
+    static final int VEIN_CHANCE_PERCENT = 100;
+    // Tries to pick a vein type, and how many of those tries may fail for lack of stone.
+    static final int VEIN_ATTEMPTS = 64;
+    static final int PLACEMENT_ATTEMPTS = 8;
+    // Scales how many small "placer" ores accompany each vein.
+    static final int PLACER_ORES_MULTIPLIER = 2;
 
-    private static final String COAL = "minecraft:coal_ore";
-    private static final String IRON = "minecraft:iron_ore";
-    private static final String GOLD = "minecraft:gold_ore";
-    private static final String LAPIS = "minecraft:lapis_ore";
-    private static final String REDSTONE = "minecraft:redstone_ore";
-    private static final String DIAMOND = "minecraft:diamond_ore";
-    private static final String EMERALD = "minecraft:emerald_ore";
-    private static final String QUARTZ = "minecraft:quartz_ore";
+    private static final String COAL = HostRocks.GT_ORE_PREFIX + "coal";
+    private static final String IRON = HostRocks.GT_ORE_PREFIX + "iron";
+    private static final String GOLD = HostRocks.GT_ORE_PREFIX + "gold";
+    private static final String LAPIS = HostRocks.GT_ORE_PREFIX + "lapis";
+    private static final String REDSTONE = HostRocks.GT_ORE_PREFIX + "redstone";
+    private static final String DIAMOND = HostRocks.GT_ORE_PREFIX + "diamond";
+    private static final String EMERALD = HostRocks.GT_ORE_PREFIX + "emerald";
+    private static final String QUARTZ = HostRocks.GT_ORE_PREFIX + "nether_quartz";
 
     private static final String URANIUM = "hbm:tile.ore_uranium";
     private static final String THORIUM = "hbm:tile.ore_thorium";
@@ -60,8 +61,8 @@ final class VeinDefinitions {
     private static final String NETHER_COBALT = "hbm:tile.ore_nether_cobalt";
     private static final String TIKITE = "hbm:tile.ore_tikite";
 
-    private static final String HBM_IRON = "hbm:tile.ore_iron";
-    private static final String HBM_QUARTZ = "hbm:tile.ore_quartz";
+    private static final String HBM_IRON = HostRocks.GT_ORE_PREFIX + "iron";
+    private static final String HBM_QUARTZ = HostRocks.GT_ORE_PREFIX + "nether_quartz";
     private static final String LITHIUM = "hbm:tile.ore_lithium";
     private static final String NIOBIUM = "hbm:tile.ore_niobium";
     private static final String IODINE = "hbm:tile.ore_iodine";

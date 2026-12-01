@@ -19,27 +19,8 @@ final class VeinMath {
         return mix64(seed + x * PRIME_X + y * PRIME_Y + z * PRIME_Z);
     }
 
-    static float hash01(long seed, int x, int y, int z) {
-        return (hash64(seed, x, y, z) >>> 40) / 16777216F;
-    }
-
-    static float oreChance(float density, float distanceSq) {
-        return distanceSq >= 1F ? 0F : density * (1F - distanceSq);
-    }
-
-    static int pickWeighted(int[] weights, int totalWeight, float roll) {
-        int target = (int) (roll * totalWeight);
-        for (int i = 0; i < weights.length; i++) {
-            target -= weights[i];
-            if (target < 0) {
-                return i;
-            }
-        }
-        return weights.length - 1;
-    }
-
-    static int floorDiv(int value, int divisor) {
-        int quotient = value / divisor;
-        return value % divisor != 0 && (value ^ divisor) < 0 ? quotient - 1 : quotient;
+    static int floorMod(int value, int divisor) {
+        int remainder = value % divisor;
+        return remainder < 0 ? remainder + divisor : remainder;
     }
 }
